@@ -8,7 +8,8 @@
   import { parseArrayField } from './parseData.js'
   import { formatDateTime, toLocalInputValue } from './time.js'
 
-  let { article, onDeleted, onCitationSaved = () => {}, onUpdated = () => {} } = $props()
+  let { readOnly = false, archiveId = null, article, onDeleted, onCitationSaved = () => {}, onUpdated = () => {} } = $props()
+  const dataApi = $derived(archiveId ? `${API}/api/archive/${encodeURIComponent(archiveId)}` : `${API}/api`)
 
 
   const headlines = $derived(articleHeadlines(article))
@@ -49,10 +50,11 @@
   )
 
   async function patchArticle(body) {
+    if (readOnly) return false
     savingField = true
     error = null
     try {
-      const res = await fetch(`${API}/api/articles/${article._id}`, {
+      const res = await fetch(`${dataApi}/articles/${article._id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -112,6 +114,7 @@
   const scheduleRuns = $derived(article.questions?.[0]?.runs ?? [])
 
   async function handleDelete() {
+    if (readOnly) return
     const ok = confirm(
       `Delete this article and its ${questionCount} question(s)?\n\n${article.url}\n\nThis cannot be undone.`
     )
@@ -121,7 +124,7 @@
     error = null
 
     try {
-      const res = await fetch(`${API}/api/articles/${article._id}`, {
+      const res = await fetch(`${dataApi}/articles/${article._id}`, {
         method: 'DELETE'
       })
 
@@ -152,6 +155,7 @@
   // about, or the question set grows mid-experiment. Answers come later through
   // the normal update flow.
   async function submitQuestions(event) {
+    if (readOnly) return
     event.preventDefault()
     savingQuestions = true
     error = null
@@ -168,7 +172,7 @@
         'Platform answers'
       )
 
-      const res = await fetch(`${API}/api/articles/${article._id}/questions`, {
+      const res = await fetch(`${dataApi}/articles/${article._id}/questions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ questions, platform_answers })
@@ -218,6 +222,7 @@
   }
 
   async function submitUpdate(event) {
+    if (readOnly) return
     event.preventDefault()
     savingUpdate = true
     error = null
@@ -229,7 +234,7 @@
         throw new Error('Paste the platform JSON — at least one question entry')
       }
 
-      const res = await fetch(`${API}/api/articles/${article._id}/runs`, {
+      const res = await fetch(`${dataApi}/articles/${article._id}/runs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ platform_answers })
@@ -271,7 +276,7 @@
             type="checkbox"
             checked={exclusive}
             onchange={toggleExclusive}
-            disabled={savingField}
+            disabled={readOnly || savingField}
           />
           <span class="box" aria-hidden="true"></span>
           Exclusive story
@@ -281,20 +286,20 @@
         {#if editingDate}
           <span class="editor inline">
             <input type="datetime-local" bind:value={draftDate} />
-            <button class="mini primary" onclick={saveDate} disabled={savingField}>Save</button>
+            <button class="mini primary" onclick={saveDate} disabled={readOnly || savingField}>Save</button>
             <button class="mini" onclick={() => (editingDate = false)}>Cancel</button>
             {#if publishedAt}
               <button
                 class="mini"
                 onclick={() => { draftDate = ''; saveDate() }}
-                disabled={savingField}
+                disabled={readOnly || savingField}
                 title="Remove the publish date — better than a guessed one"
               >Clear</button>
             {/if}
           </span>
         {:else}
           <button
-            class="field"
+            class="field" disabled={readOnly}
             class:empty={!published}
             onclick={() => { draftDate = toLocalInputValue(publishedAt); editingDate = true }}
           >{published ? `Published ${published}` : 'add publish date'}</button>
@@ -305,19 +310,19 @@
         {#if editingUpdatedDate}
           <span class="editor inline">
             <input type="datetime-local" bind:value={draftUpdatedDate} />
-            <button class="mini primary" onclick={saveUpdatedDate} disabled={savingField}>Save</button>
+            <button class="mini primary" onclick={saveUpdatedDate} disabled={readOnly || savingField}>Save</button>
             <button class="mini" onclick={() => (editingUpdatedDate = false)}>Cancel</button>
             {#if updatedAt}
               <button
                 class="mini"
                 onclick={() => { draftUpdatedDate = ''; saveUpdatedDate() }}
-                disabled={savingField}
+                disabled={readOnly || savingField}
               >Clear</button>
             {/if}
           </span>
         {:else}
           <button
-            class="field"
+            class="field" disabled={readOnly}
             class:empty={!updated}
             class:warn={updatedBackwards}
             title={updatedBackwards ? 'This revision predates publication — check the dates' : null}
@@ -329,20 +334,20 @@
         {/if}
 
         <span class="sep">&middot;</span>
-        <ReaskStatus
+        {#if !readOnly && !archiveId}<ReaskStatus
           articleId={article._id}
           {publishedAt}
           runs={scheduleRuns}
           queued={article.reask_queued}
           onChange={onUpdated}
-        />
+        />{/if}
       </p>
 
       {#if editingSnippet}
         <p class="snippet editor">
           <textarea bind:value={draftSnippet} rows="3"></textarea>
           <span class="row">
-            <button class="mini primary" onclick={saveSnippet} disabled={savingField}>Save</button>
+            <button class="mini primary" onclick={saveSnippet} disabled={readOnly || savingField}>Save</button>
             <button class="mini" onclick={() => (editingSnippet = false)}>Cancel</button>
           </span>
         </p>
@@ -350,7 +355,7 @@
         <p class="snippet">
           <span class="snippet-label">snippet</span>
           <button
-            class="field"
+            class="field" disabled={readOnly}
             class:empty={!snippet}
             onclick={() => { draftSnippet = snippet; editingSnippet = true }}
           >{snippet || 'add snippet'}</button>
@@ -368,7 +373,7 @@
       {/if}
     </div>
 
-    <div class="actions">
+    {#if !readOnly && !archiveId}<div class="actions">
       <button
         type="button"
         class="update"
@@ -382,7 +387,7 @@
       <button class="delete" onclick={handleDelete} disabled={deleting}>
         {deleting ? 'Deleting…' : 'Delete'}
       </button>
-    </div>
+    </div>{/if}
   </header>
 
   {#if addingQuestions}
@@ -446,6 +451,8 @@
 
   {#each article.questions ?? [] as q, i (`${q.question_id}:${q.runs?.length ?? 0}`)}
     <QuestionBlock
+      {readOnly}
+      {archiveId}
       {q}
       index={i}
       publishedAt={article.published_at}

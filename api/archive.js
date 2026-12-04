@@ -1,4 +1,4 @@
-// Read-only archive of past database exports (the {articles, answers,
+// Editable archive of past database exports (the {articles, answers,
 // sources} shape produced by hand from the live app, distinct from the
 // encrypted tools/backup-database.mjs format). Old Q&A data does not persist
 // indefinitely in the live `articles`/`answers` collections; this is the one
@@ -8,6 +8,7 @@
 // an archived article must never be picked up by live ingestion, the judge,
 // reask scheduling, or citation-date lookups.
 import {ObjectId} from 'mongodb'
+import {registerArchiveReview} from './archive-review.js'
 
 function validateImport(body) {
   const {articles, answers, sources} = body ?? {}
@@ -28,33 +29,46 @@ function validateImport(body) {
 // answerLabel()/PLATFORM_LABELS, without pulling in the live attachAnswers()
 // in server.js -- that also merges judge/citation-date/reask state that
 // doesn't apply to a frozen snapshot.
-function joinAnswers(articles, answers) {
+export function joinAnswers(articles, answers, sources = []) {
   const byQuestion = new Map()
+  const bySource = new Map(sources.map(source => [source.url, source]))
   for (const answer of answers) {
     const key = String(answer.question_id)
     if (!byQuestion.has(key)) byQuestion.set(key, [])
     byQuestion.get(key).push(answer)
   }
-  return articles.map((article) => ({
+  return articles.map(article => ({
     ...article,
-    questions: (article.questions ?? []).map((question) => ({
-      ...question,
-      platforms: Object.fromEntries(
-        (byQuestion.get(String(question.question_id)) ?? []).map((a) => [a.platform, a])
-      )
-    }))
+    questions: (article.questions ?? []).map(question => {
+      const runs = new Map()
+      for (const [index, saved] of (byQuestion.get(String(question.question_id)) ?? []).entries()) {
+        const answer = {...saved, answer: saved.answer ?? saved.response ?? '', citations: (saved.citations ?? []).map(citation => {
+          const source = bySource.get(citation.url)
+          return source ? {...citation, source_published_at: source.published_at ?? null, source_precision: source.precision ?? null} : citation
+        })}
+        let id = String(answer.run_id ?? answer.run_at ?? answer.asked_at ?? 'legacy')
+        // Keep repeated captures instead of silently replacing a platform answer.
+        if (runs.get(id)?.platforms[answer.platform]) id = `${id}:${index}`
+        if (!runs.has(id)) runs.set(id, {run_id: id, run_at: answer.run_at ?? answer.asked_at ?? null, platforms: {}})
+        runs.get(id).platforms[answer.platform] = answer
+      }
+      const history = [...runs.values()].sort((a,b) => (Date.parse(a.run_at)||0)-(Date.parse(b.run_at)||0))
+      return {...question, answers_loaded: true, runs: history,
+        platforms: Object.assign({}, ...history.map(run => run.platforms))}
+    })
   }))
 }
 
-export function registerArchive(app, {db}) {
+export function registerArchive(app, {db, validVerdicts}) {
   const imports = db.collection('archive_imports')
+  registerArchiveReview(app,{db,validVerdicts})
 
   app.get('/api/archive', async (req, res) => {
     try {
       const rows = await imports.find().sort({uploaded_at: -1}).toArray()
       res.json(rows.map((row) => ({
-        import: {id: row._id.toString(), filename: row.filename, uploaded_at: row.uploaded_at, article_count: row.articles.length},
-        articles: joinAnswers(row.articles, row.answers)
+        import: {id: row._id.toString(), filename: row.filename, uploaded_at: row.uploaded_at, updated_at: row.updated_at, article_count: row.articles.length},
+        articles: joinAnswers(row.articles, row.answers, row.sources)
       })))
     } catch (err) {
       console.error(err)

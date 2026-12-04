@@ -7,6 +7,7 @@
 
 
   let {
+    readOnly = false, archiveId = null,
     q,
     index,
     publishedAt,
@@ -17,6 +18,7 @@
     // which questions the update form offers to re-ask.
     onFlagged = () => {}
   } = $props()
+  const dataApi = $derived(archiveId ? `${API}/api/archive/${encodeURIComponent(archiveId)}` : `${API}/api`)
 
   const questionIndex = $derived(q.question_index ?? index)
 
@@ -46,11 +48,11 @@
   // while this question is open; closed cards never fetch response bodies.
   $effect(() => {
     const current=q
-    if(collapsed||current.answers_loaded!==false)return
+    if(readOnly||collapsed||current.answers_loaded!==false)return
     let cancelled=false
     loadingAnswers=true
     answersError=null
-    fetch(`${API}/api/articles/${articleId}/questions/${current.question_id}/history`)
+    fetch(`${dataApi}/articles/${articleId}/questions/${current.question_id}/history`)
       .then(async res=>{if(!res.ok)throw new Error(`Could not load answers (${res.status})`);return res.json()})
       .then(value=>{if(!cancelled)detail=value})
       .catch(err=>{if(!cancelled)answersError=err.message})
@@ -68,10 +70,11 @@
   let retrying = $state(false)
   let retryNotice = $state('')
   async function retryBrowser() {
+    if (readOnly) return
     retrying = true
     error = null
     try {
-      const res = await fetch(`${API}/api/articles/${articleId}/questions/${questionIndex}/retry`, {method:'POST'})
+      const res = await fetch(`${dataApi}/articles/${articleId}/questions/${questionIndex}/retry`, {method:'POST'})
       const body = await res.json()
       if(!res.ok) throw new Error(body.error??'Could not queue retry')
       retryNotice = 'Browser retry queued for this question.'
@@ -81,8 +84,9 @@
   }
 
   async function patch(body) {
+    if (readOnly) return
     error = null
-    const res = await fetch(`${API}/api/articles/${articleId}/questions/${questionIndex}`, {
+    const res = await fetch(`${dataApi}/articles/${articleId}/questions/${questionIndex}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -200,7 +204,7 @@
         <span class="expander-body">
           <span class="qtext">{questionText}</span>
           {#if collapsed}
-            <QuestionSummary runs={q.runs??[]} {publishedAt} verdicts={runVerdicts}/>
+            <QuestionSummary question={questionText} runs={q.runs??[]} {publishedAt} verdicts={runVerdicts}/>
           {:else if !collapsed}
             {#if groundTruth}
               <span class="answer-line"><span class="arrow">→</span><span class="truth">{groundTruth}</span></span>
@@ -212,11 +216,11 @@
       </button>
     </div>
 
-    <div class="meta">
-      <button class="toggle" disabled={retrying||q.retry_queued} onclick={retryBrowser}
+    {#if !readOnly}<div class="meta">
+      {#if !archiveId}<button class="toggle" disabled={retrying||q.retry_queued} onclick={retryBrowser}
         title="Retry this question on Google, ChatGPT, Claude and Perplexity in the browser">
         {retrying?'Queuing…':q.retry_queued?'Browser retry queued':'Retry browser'}
-      </button>
+      </button>{/if}
       <button
         class="toggle"
         class:on={fromSnippet === 'yes'}
@@ -240,7 +244,7 @@
       {:else}
         <button class="link danger" onclick={toggleFlag}>bad question</button>
       {/if}
-    </div>
+    </div>{/if}
   </header>
 
   {#if flagged}
@@ -267,6 +271,9 @@
     {#if loadingAnswers && !detail}<p role="status">Loading answers…</p>{/if}
     {#if q.answers_loaded!==false || detail}
     <QuestionWorkspace
+      question={questionText}
+      {readOnly}
+      {archiveId}
       runs={(q.answers_loaded===false?detail?.runs:q.runs) ?? []}
       {publishedAt}
       {articleId}
@@ -280,7 +287,7 @@
 
     <div class="notes">
       <span class="label">Notes</span>
-      <textarea bind:value={notes} rows="2" placeholder="Observations about this question…"></textarea>
+      <textarea readonly={readOnly} bind:value={notes} rows="2" placeholder="Observations about this question…"></textarea>
       {#if notes !== savedNotes}
         <button class="primary" onclick={saveNotes} disabled={savingNotes}>
           {savingNotes ? 'Saving…' : 'Save notes'}

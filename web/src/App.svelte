@@ -6,6 +6,7 @@
   import NewArticleForm from './lib/NewArticleForm.svelte'
   import VerdictCategorySettings from './lib/VerdictCategorySettings.svelte'
   import ArchiveExplorer from './lib/ArchiveExplorer.svelte'
+  import FeedStats from './lib/FeedStats.svelte'
   import { platformView, toggleShowApi } from './lib/platformView.svelte.js'
   import { loadVerdictCategories } from './lib/verdictCategories.svelte.js'
 
@@ -19,6 +20,7 @@
   let nextCursor = $state(null)
   let pagesLoaded = $state(1)
   let studyArticles = $state([])
+  let studyArchives = $state([])
   let studyLoaded = $state(false)
   let studyError = $state(null)
   async function loadArticles() {
@@ -47,7 +49,11 @@
         if(!res.ok)throw new Error(`API returned ${res.status}`)
         const result=await res.json();items.push(...result.items);cursor=result.next_cursor
       }while(cursor)
-      studyArticles=activeArticles(items)
+      const archiveResponse=await fetch(`${API}/api/archive`)
+      if(!archiveResponse.ok)throw new Error(`Could not load archives (${archiveResponse.status})`)
+      const archives=await archiveResponse.json()
+      studyArticles=items
+      studyArchives=archives
       studyLoaded=true
       studyError=null
     }catch(err){studyError=err}finally{studyLoading=false}
@@ -112,6 +118,9 @@
       <button class:active={tab === 'archive'} onclick={() => (tab = 'archive')}>
         Archive
       </button>
+      <button class:active={tab === 'feeds'} onclick={() => (tab = 'feeds')}>
+        Feed stats
+      </button>
       <label class="api-switch" title="Show model answers from direct API calls">
         <input type="checkbox" checked={platformView.showApi} onchange={toggleShowApi} />
         Show API answers
@@ -130,8 +139,10 @@
     <VerdictCategorySettings />
   {:else if tab === 'archive'}
     <ArchiveExplorer />
+  {:else if tab === 'feeds'}
+    <FeedStats />
   {:else if tab === 'study'}
-    {#if studyError}<p class="status error">Could not load responses: {studyError.message}</p>{:else if !studyLoaded}<p class="status">Loading response history…</p>{:else}<StudyExplorer articles={studyArticles} onUpdated={loadStudy}/>{/if}
+    {#if studyError}<p class="status error">Could not load responses: {studyError.message}</p>{:else if !studyLoaded}<p class="status">Loading response history…</p>{:else}<StudyExplorer articles={studyArticles} archives={studyArchives} onUpdated={loadStudy}/>{/if}
   {:else}
     {#if !loaded}
       <p class="status">Loading…</p>

@@ -1,5 +1,5 @@
 <script>
- let {runs=[],selectedId='',label='Run timeline',onSelect=()=>{}}=$props()
+ let {hiddenMarkers=[],runs=[],selectedId='',label='Run timeline',onSelect=()=>{}}=$props()
  const index=$derived(Math.max(0,runs.findIndex(r=>String(r.run_id)===selectedId)))
  const current=$derived(runs[index])
  const count=$derived(Object.keys(current?.platforms??{}).length)
@@ -9,7 +9,7 @@
  <div class="timeline-heading"><strong>{label} · {current?.label}</strong><span>{count?`${count} captured ${count===1?'response':'responses'}`:'No responses in this window'}</span></div>
  <div class="track-scroll"><div class="track" style:min-width={`${Math.max(0,(runs.length-1)*100)}px`}>
  <input type="range" aria-label={label} min="0" max={runs.length-1} step="1" value={index} aria-valuetext={`${current?.label} after publication, ${count} captured responses`} oninput={e=>select(Number(e.currentTarget.value))}/>
- <div class="stops">{#each runs as r,i}<button class:chosen={i===index} style:left={`${i/(runs.length-1)*100}%`} aria-label={`${r.label} after publication: ${Object.keys(r.platforms).length} captured responses`} aria-pressed={i===index} onclick={()=>select(i)}><span class="dot"></span><span>{r.label}</span></button>{/each}</div>
+ <div class="stops">{#each runs as r,i}{#if !hiddenMarkers.includes(String(r.run_id))}<button class:chosen={i===index} style:left={`${i/(runs.length-1)*100}%`} aria-label={`${r.label} after publication: ${Object.keys(r.platforms).length} captured responses`} aria-pressed={i===index} onclick={()=>select(i)}><span class="dot"></span><span>{r.label}</span></button>{/if}{/each}</div>
  </div></div>
 </section>
 <style>

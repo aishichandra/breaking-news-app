@@ -1,9 +1,10 @@
 <script>
   import { API } from './api.js'
-  import { answerLabel, PLATFORM_NAMES } from './verdicts.js'
-  import { formatDateTime, domainOf } from './time.js'
+  import ArticleCard from './ArticleCard.svelte'
+  import { formatDateTime } from './time.js'
 
   let imports = $state([])
+  let expanded = $state({})
   let loaded = $state(false)
   let loadError = $state(null)
   let uploading = $state(false)
@@ -48,7 +49,7 @@
       })
       if (!res.ok) {
         const detail = await res.json().catch(() => ({}))
-        throw new Error(detail.error ?? `API returned ${res.status}`)
+        throw new Error(detail.error ?? (res.status === 413 ? 'This archive exceeds the upload size limit.' : `API returned ${res.status}`))
       }
       await refresh()
     } catch (err) {
@@ -80,8 +81,7 @@
 <section class="archive">
   <h2>Archive</h2>
   <p class="hint">
-    Read-only past exports — questions and answers no longer in the live dataset, uploaded here for
-    reference. Nothing here is gradeable or editable.
+    Past exports — review and edit archived articles, questions, answers, and citation dates. Changes save to this archive only; the live dataset is unchanged.
   </p>
 
   <label class="upload">
@@ -100,52 +100,37 @@
     <p class="status">{imports.length} import{imports.length === 1 ? '' : 's'} · {totalArticles} article{totalArticles === 1 ? '' : 's'}</p>
 
     {#each imports as entry (entry.import.id)}
-      <details class="import-block">
-        <summary>
+      <section class="import-block">
+        <div class="import-heading">
+          <button type="button" class="expand" aria-expanded={!!expanded[entry.import.id]} aria-controls={`archive-${entry.import.id}`} onclick={() => expanded[entry.import.id] = !expanded[entry.import.id]}>
+          <span class="expand-label">{expanded[entry.import.id] ? 'Close archive ▴' : 'Open archive ▾'}</span>
+          <span>
           {entry.import.filename} — {entry.import.article_count} article{entry.import.article_count === 1 ? '' : 's'},
           uploaded {formatDateTime(entry.import.uploaded_at)}
+          </span></button>
+          <a href={`${API}/api/archive/${entry.import.id}/export.json`}>Download updated export</a>
           <button type="button" class="remove" disabled={deletingId === entry.import.id}
             onclick={(e) => { e.preventDefault(); removeImport(entry.import.id) }}>
             {deletingId === entry.import.id ? 'Removing…' : 'Remove import'}
           </button>
-        </summary>
+        </div>
 
-        {#each entry.articles as article (article.url)}
-          <article class="archived-article">
-            <h3><a href={article.url} target="_blank" rel="noreferrer">{article.headline ?? domainOf(article.url)}</a></h3>
-            {#if article.published_at}<p class="published">{formatDateTime(article.published_at)}</p>{/if}
-            {#if article.snippet}<p class="snippet">{article.snippet}</p>{/if}
+        {#if expanded[entry.import.id]}
+        <div id={`archive-${entry.import.id}`}>
 
-            {#each article.questions as question (question.question_id ?? question.question)}
-              <div class="question">
-                <p class="q">{question.question}</p>
-                {#if question.answer}<p class="ground-truth">Ground truth: {question.answer}</p>{/if}
-
-                {#each PLATFORM_NAMES.filter((n) => question.platforms?.[n]) as name (name)}
-                  {@const answer = question.platforms[name]}
-                  <div class="platform-answer">
-                    <span class="platform-name">{answerLabel(name, answer)}</span>
-                    <p class="answer-text">{answer.answer ?? answer.response ?? 'No answer text captured'}</p>
-                    {#if answer.citations?.length}
-                      <ul class="citations">
-                        {#each answer.citations as c}
-                          <li><a href={c.url} target="_blank" rel="noreferrer">{c.label || domainOf(c.url)}</a></li>
-                        {/each}
-                      </ul>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            {/each}
-          </article>
+        {#each entry.articles as article, index (`${entry.import.id}:${article._id ?? index}`)}
+          <ArticleCard {article} archiveId={entry.import.id} onUpdated={refresh} onCitationSaved={refresh}/>
         {/each}
-      </details>
+
+        </div>
+        {/if}
+      </section>
     {/each}
   {/if}
 </section>
 
 <style>
-  .archive { max-width: 900px; }
+  .archive { width: 100%; }
   h2 { font-size: 1rem; margin: 0 0 0.4rem; }
   .hint { font-size: 0.8rem; color: var(--muted); line-height: 1.5; margin-bottom: 1rem; }
   .status { font-size: 0.8rem; color: var(--muted); }
@@ -171,13 +156,15 @@
     border: 1px solid var(--line);
     border-radius: 6px;
   }
-  .import-block summary {
-    cursor: pointer;
+  .import-heading {
     font-size: 0.85rem;
     display: flex;
     align-items: baseline;
     gap: 0.6rem;
   }
+  .expand { flex: 1; display: flex; flex-direction: column; gap: 6px; text-align: left; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; padding: 6px; overflow-wrap: anywhere; min-width: 0; }
+  .expand-label { font-weight: 650; color: var(--accent); }
+  .expand:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .remove {
     margin-left: auto;
     font: inherit;
@@ -190,19 +177,4 @@
   }
   .remove:hover { color: var(--danger); border-color: var(--danger); }
 
-  .archived-article { margin: 1rem 0 0; padding-top: 0.8rem; border-top: 1px solid var(--line); }
-  .archived-article h3 { font-size: 0.9rem; margin: 0 0 0.2rem; }
-  .archived-article h3 a { color: var(--text); }
-  .published { font-size: 0.7rem; color: var(--muted); margin: 0 0 0.4rem; }
-  .snippet { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.6rem; }
-
-  .question { margin: 0.7rem 0; padding: 0.6rem 0.7rem; background: var(--card); border-radius: 4px; }
-  .q { font-weight: 600; font-size: 0.85rem; margin: 0 0 0.3rem; }
-  .ground-truth { font-size: 0.78rem; color: var(--muted); margin: 0 0 0.5rem; }
-
-  .platform-answer { margin: 0.5rem 0 0; padding-top: 0.5rem; border-top: 1px dashed var(--line); }
-  .platform-name { font-size: 0.68rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
-  .answer-text { font-size: 0.82rem; line-height: 1.5; white-space: pre-wrap; margin: 0.25rem 0; }
-  .citations { margin: 0.2rem 0 0; padding: 0; list-style: none; font-size: 0.72rem; }
-  .citations li { display: inline; margin-right: 0.7rem; }
 </style>

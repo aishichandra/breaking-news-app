@@ -11,7 +11,8 @@
     toLocalTimeValue
   } from './time.js'
 
-  let { citation, articlePublishedAt = null, onSaved = () => {} } = $props()
+  let { readOnly = false, archiveId = null, citation, articlePublishedAt = null, onSaved = () => {} } = $props()
+  const dataApi = $derived(archiveId ? `${API}/api/archive/${encodeURIComponent(archiveId)}` : `${API}/api`)
 
   // A publish date belongs to the URL, not to this one citation, so saving
   // writes to the shared `sources` record.
@@ -80,6 +81,7 @@
   // not the absence of a save. Guessing a date you don't have is worse for the
   // data than leaving the field empty, so taking one back has to be possible.
   async function persist(iso, prec) {
+    if (readOnly) return
     if (!citation.url) {
       error = 'This citation has no URL — cannot save a date'
       return
@@ -89,7 +91,7 @@
     error = null
 
     try {
-      const res = await fetch(`${API}/api/sources`, {
+      const res = await fetch(`${dataApi}/sources`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify([
@@ -194,7 +196,7 @@
     <td class="when">
       <button
         type="button"
-        class="stamp"
+        class="stamp" disabled={readOnly}
         class:missing={!stamp}
         onclick={open}
         title="Click to set the publish date for this URL"
@@ -202,7 +204,7 @@
         {#if stamp}
           {stamp}
         {:else}
-          set date
+          {readOnly ? 'Unknown' : 'set date'}
         {/if}
       </button>
     </td>

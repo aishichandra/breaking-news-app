@@ -1,23 +1,24 @@
 <script>
-  import {PLATFORM_NAMES,answerLabel,SYMBOL,VERDICTS} from './verdicts.js'
-  import {channelRuns} from './channel-runs.js'
-  let {runs=[],publishedAt=null,verdicts={}}=$props()
+  import {PLATFORM_NAMES,GROUP_OF,answerLabel,SYMBOL,VERDICTS} from './verdicts.js'
+  import {channelRuns,visibleQuestionWindows} from './channel-runs.js'
+  let {question="",runs=[],publishedAt=null,verdicts={}}=$props()
+  const windows = $derived(visibleQuestionWindows(channelRuns(runs,'All',publishedAt),question).filter(window=>PLATFORM_NAMES.some(name=>window.platforms[name]?.answer || window.platforms[name]?.has_response)))
   const progression = $derived([
     {label:'Browser',channel:'Browser'},
     {label:'API',channel:'API'}
   ].map(group=>({
     channel:group.label,
-    steps:channelRuns(runs,group.channel,publishedAt)
+    steps:windows
       .map(window=>({
         id:window.run_id,
         label:window.label,
-        answers:PLATFORM_NAMES.filter(name=>(window.platforms[name]?.answer || window.platforms[name]?.has_response)).map(name=>{
+        answers:PLATFORM_NAMES.filter(name=>(GROUP_OF[name]==='interface'?'Browser':'API')===group.channel && (window.platforms[name]?.answer || window.platforms[name]?.has_response)).map(name=>{
           const answer=window.platforms[name]
           const marks=verdicts[String(answer.run_id)]
           const verdict=marks&&Object.hasOwn(marks,name)?marks[name]:answer.verdict
           return {name,verdict,label:answerLabel(name,answer)}
         })
-      })).filter(step=>step.answers.length)
+      }))
   })))
 
 </script>
@@ -31,14 +32,21 @@
 {/snippet}
 
             <span class="channel-summaries">
+              <span class="summary-grid" style:grid-template-columns={`3.5rem repeat(${Math.max(windows.length,1)}, minmax(12rem, 1fr))`}>
+              {#if windows.length}
+                <span class="channel-summary time-header">
+                  <span class="channel-label">Time</span>
+                  {#each windows as window (window.run_id)}<span class="when">{window.label}</span>{/each}
+                </span>
+              {/if}
               {#each progression as group (group.channel)}
                 <span class="channel-summary">
                   <span class="channel-label">{group.channel}</span>
                   <span class="progress">
                     {#each group.steps as step (step.id)}
                       <span class="step">
-                        <span class="when">{step.label}</span>
-                        {#if group.channel==='API'}
+                        {#if !step.answers.length}<span class="empty-channel">No captured response</span>
+                        {:else if group.channel==='API'}
                           <span class="api-summary-matrix">
                             <span></span><span class="matrix-heading">Original</span><span class="matrix-heading">Recent</span>
                             {#each [{label:'Search',search:true},{label:'No search',search:false}] as row}
@@ -60,14 +68,17 @@
                   </span>
                 </span>
               {/each}
+              </span>
             </span>
 <style>
-  .channel-summaries { display:grid; gap:0.4rem; margin-top:0.55rem; }
-  .channel-summary { display:flex; align-items:flex-start; gap:0.7rem; border:1px solid var(--line); border-radius:5px; padding:0.5rem 0.65rem; background:var(--card); }
-  .channel-label { flex:0 0 3.5rem; font-size:0.7rem; font-weight:650; color:var(--muted); padding-top:0.12rem; }
-  .progress { display:flex; flex-wrap:wrap; align-items:flex-start; gap:0.45rem 0.9rem; min-width:0; }
-  .step { display:flex; flex-direction:column; gap:0.25rem; }
-  .when { font-size:0.65rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .channel-summaries { display:block; max-width:100%; overflow-x:auto; margin-top:0.55rem; padding-bottom:0.2rem; }
+  .summary-grid { display:grid; gap:0; }
+  .channel-summary { display:grid; grid-template-columns:subgrid; grid-column:1 / -1; }
+  .channel-label { font-size:0.7rem; font-weight:650; color:var(--muted); padding:0.65rem 0.3rem; background:var(--card); border-bottom:1px solid var(--line); }
+  .progress { display:contents; }
+  .step { display:flex; flex-direction:column; gap:0.35rem; min-width:0; padding:0.65rem; background:var(--card); border-left:1px solid var(--line); border-bottom:1px solid var(--line); }
+  .when { padding:0.5rem 0.65rem; border-left:1px solid var(--line); border-bottom:1px solid var(--line); background:var(--card); font-size:0.65rem; font-weight:650; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .time-header .channel-label { padding-top:0.5rem; padding-bottom:0.5rem; font-size:0.65rem; }
   .grades { display:flex; flex-wrap:wrap; gap:3px; }
   .api-summary-matrix { display:grid; grid-template-columns:auto minmax(3.7rem,1fr) minmax(3.7rem,1fr); border:1px solid var(--line); border-radius:3px; }
   .matrix-heading { padding:0.25rem 0.35rem; font-size:0.61rem; color:var(--muted); font-weight:500; }

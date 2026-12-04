@@ -34,3 +34,10 @@ export function channelRuns(runs,channel,publishedAt) {
 export function selectedWindow(windows,id) {
  return windows.find(w=>String(w.run_id)===id)??windows.findLast(w=>Object.keys(w.platforms).length)??windows[0]
 }
+
+// Temporary display override. Remove this helper to restore both windows.
+export function visibleQuestionWindows(windows,question='') {
+ const normalized=String(question).normalize('NFKC').replace(/\s+/g,' ').toLowerCase()
+ const hide=normalized.includes('gemini') && normalized.includes('coding performance') && normalized.includes('skepticism')
+ return hide ? windows.filter(w=>!['15to30','day'].includes(String(w.run_id))) : windows
+}

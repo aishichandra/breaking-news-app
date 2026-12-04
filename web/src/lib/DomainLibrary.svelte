@@ -4,9 +4,9 @@
  import {API} from './api.js'
  import DomainPlatformRow from './DomainPlatformRow.svelte'
  import {DOMAIN_CATEGORIES,DOMAIN_PLATFORMS} from '../../../domain-library.mjs'
- let {rows=[]}=$props()
+ let {rows=[],commonFilters,selectedPlatform='all'}=$props()
  let tab=$state('compare'),query=$state(''),channel=$state('All'),variant=$state('All'),limit=$state(20)
- const rankings=$derived(domainRankings(rows,{channel,variant}))
+ const rankings=$derived(domainRankings(rows,{channel,variant}).filter(p=>selectedPlatform==='all'||p.id===selectedPlatform))
  const comparison=$derived(domainComparison(rows))
  const inventory=$derived(comparison.inventory)
  let selected=$state(''),categories=$state([...DOMAIN_CATEGORIES]),domains=$state({}),metadata=$state({}),custom=$state(''),error=$state(''),busy=$state(false),loaded=$state(false),notice=$state('')
@@ -20,10 +20,11 @@
 </script>
 <nav aria-label="Citation library views"><button class:active={tab==='compare'} aria-pressed={tab==='compare'} onclick={()=>tab='compare'}>Most cited domains</button><button class:active={tab==='details'} aria-pressed={tab==='details'} onclick={()=>tab='details'}>Platform | Relationship | Robots.txt</button></nav>
 {#if error}<p role="alert" class="error">{error}</p>{/if}
+ <div class="ranking-filters">{@render commonFilters?.()}<label>Responses<select bind:value={channel}><option value="All">Browser + API</option><option>Browser</option><option>API</option></select></label><label>Question version<select bind:value={variant}><option value="All">Original + Recent news</option><option>Original</option><option>Recent news</option></select></label><label>Show per platform<select bind:value={limit}><option value={10}>Top 10</option><option value={20}>Top 20</option><option value={50}>Top 50</option><option value={0}>All domains</option></select></label></div>
 {#if !inventory.domains.length}<p>No cited domains for this selection.</p>{:else}
 {#if tab==='compare'}
  <div class="toolbar"><label>Find a domain<input type="search" bind:value={query} placeholder="Search domains"/></label><form onsubmit={e=>{e.preventDefault();addCategory()}}><label>Add a category<input bind:value={custom} maxlength="80" placeholder="Category name" required/></label><button disabled={busy||!loaded||!custom.trim()}>Add category</button></form></div>
- <div class="ranking-filters"><label>Responses<select bind:value={channel}><option value="All">Browser + API</option><option>Browser</option><option>API</option></select></label><label>Question version<select bind:value={variant}><option value="All">Original + Recent news</option><option>Original</option><option>Recent news</option></select></label><label>Show per platform<select bind:value={limit}><option value={10}>Top 10</option><option value={20}>Top 20</option><option value={50}>Top 50</option><option value={0}>All domains</option></select></label></div>
+
  <p class="definition">Ranked separately for each platform. Percentages show how often a domain appears in captured responses; each response counts once per domain. No-search answers are excluded.</p>
  <p role="status">{notice}</p>
  <div class="rankings">{#each rankings as platform}<section class="ranking" aria-label={`Most cited domains — ${platform.label}`}><header><h3>{platform.label}</h3><small>{platform.total} captured responses</small></header><ol>{#each platform.domains.filter(d=>d.domain.includes(query.trim().toLowerCase())).slice(0,limit||undefined) as d}<li><div class="rank-title"><span class="rank-number">{d.rank}</span><button class="domain-link" onclick={()=>{selected=d.domain;tab='details';notice=''}}>{d.domain}</button><strong>{d.percent.toFixed(1)}%</strong></div><div class="bar" aria-hidden="true"><div style:width={`${d.percent}%`}></div></div><small>{d.count} {d.count===1?'response':'responses'} citing this domain</small><select aria-label={`Category for ${d.domain} in ${platform.label}`} value={domains[d.domain]?.category??''} disabled={busy||!loaded} onchange={e=>classify(d.domain,e.currentTarget.value)}><option value="">Unclassified</option>{#each categories as name}<option>{name}</option>{/each}</select></li>{:else}<li class="empty">{platform.total?'No matching domains.':'No captured responses for this selection.'}</li>{/each}</ol></section>{/each}</div>

@@ -101,3 +101,26 @@ export function domainRankings(rows,{channel='All',variant='All'}={}) {
   return {id,label,total,domains:citationInventory(items).domains.map((d,i)=>({domain:d.domain,rank:i+1,count:d.responses.size,percent:total?d.responses.size/total*100:0}))}
  })
 }
+
+// Publisher identity is an exact hostname match after removing www.
+// Related domains and subdomains are not inferred to share ownership.
+export function publisherCitationStatus(source, citations) {
+ const host=value=>{try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)?u.hostname.toLowerCase().replace(/^www\./,''):null}catch{return null}}
+ const original=host(source)
+ return original===null?null:(Array.isArray(citations)?citations:[]).some(c=>host(c?.url)===original)
+}
+export function comparisonMetric(rows,kind) {
+ if(kind==='publisher')return metric(rows.map(r=>({...r,cited:publisherCitationStatus(r.article.url,r.answer.citations)})),'source')
+ return metric(rows,kind)
+}
+export function platformMetrics(rows,kind) {
+ return [...new Set(rows.map(r=>r.platform))].sort().map(platform=>({platform,...comparisonMetric(rows.filter(r=>r.platform===platform),kind)}))
+}
+export function channelMetrics(rows,kind,variant='Original') {
+ const eligible=rows.filter(r=>r.variant===variant && comparisonMetric([r],kind).d)
+ const key=r=>JSON.stringify([r.qid,r.bucket])
+ const browser=new Set(eligible.filter(r=>r.channel==='Browser').map(key))
+ const api=new Set(eligible.filter(r=>r.channel==='API').map(key))
+ const common=new Set([...browser].filter(k=>api.has(k)))
+ return {cohort:common.size,channels:['Browser','API'].map(channel=>({channel,...comparisonMetric(eligible.filter(r=>r.channel===channel&&common.has(key(r))),kind)}))}
+}

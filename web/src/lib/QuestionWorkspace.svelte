@@ -1,13 +1,15 @@
 <script>
+ import {formatDateTime} from './time.js'
  import {PLATFORM_GROUPS,modelLabel} from './verdicts.js'
  import PlatformAnswer from './PlatformAnswer.svelte'
  import RunTimeline from './RunTimeline.svelte'
  import {labelOf,variantOf,channelOf} from './study.js'
- import {channelRuns,selectedWindow} from './channel-runs.js'
- let {runs=[],publishedAt=null,articleId,sourceUrl=null,questionIndex,terms=null,onGraded=()=>{},onCitationSaved=()=>{}}=$props()
- let view=$state('browser'), windowId=$state(''), platformId=$state('chatgpt')
- const timeline=$derived(channelRuns(runs,'All',publishedAt))
- const currentWindow=$derived(selectedWindow(timeline,windowId))
+ import {channelRuns,selectedWindow,visibleQuestionWindows} from './channel-runs.js'
+ let {question="",readOnly=false,archiveId=null,runs=[],publishedAt=null,articleId,sourceUrl=null,questionIndex,terms=null,onGraded=()=>{},onCitationSaved=()=>{}}=$props()
+ let historyMode=$state('intervals'),captureId=$state(''),view=$state('browser'), windowId=$state(''), platformId=$state('chatgpt')
+ // Temporary presentation override for this question; captured data is retained.
+ const timeline=$derived(visibleQuestionWindows(channelRuns(runs,'All',publishedAt),question))
+ const currentWindow=$derived(archiveId && historyMode==='captures' ? (runs.find(r=>String(r.run_id)===captureId)??runs.at(-1)??{platforms:{}}) : selectedWindow(timeline,windowId))
  const browserRun=$derived(currentWindow)
  const apiRun=$derived(currentWindow)
  const browsers=$derived(Object.keys(currentWindow.platforms).filter(p=>channelOf(p)==='Browser'))
@@ -32,11 +34,13 @@
  {#if !runs.length}<p class="muted">No responses recorded yet.</p>
  {:else}
  {#if view==='platform'}<div class="controls"><label class="platform-picker">Platform<select bind:value={platformId}>{#each familyOptions as f}<option value={f.id}>{f.label}</option>{/each}</select></label></div>{/if}
- <div class="controls"><RunTimeline runs={timeline} selectedId={currentWindow.run_id} label="Time since publication" onSelect={id=>windowId=id}/></div>
+ {#if archiveId}<div class="controls"><label>Response history<select bind:value={historyMode}><option value="intervals">Latest per time window</option><option value="captures">Every saved response set</option></select></label></div>{/if}
+ {#if archiveId && historyMode==='captures'}<div class="controls"><label>Saved response set<select value={currentWindow.run_id} onchange={event=>captureId=event.currentTarget.value}>{#each runs as run,index}<option value={String(run.run_id)}>Set {index+1} · {run.run_at?formatDateTime(run.run_at):'Unknown time'} · {Object.keys(run.platforms??{}).length} responses</option>{/each}</select></label></div>
+ {:else}<div class="controls"><RunTimeline runs={timeline} selectedId={currentWindow.run_id} label="Time since publication" onSelect={id=>windowId=id}/></div>{/if}
  <div class="reading">
  {#if showBrowsers}
  <h3>{view==='platform'?`${family?.label??'Platform'} · Browser`:'All browser responses'}</h3>
- {#if !browserNames.length}<p class="muted">No browser responses captured in this time window.</p>{:else}<div class="response-grid browser-row" style:--response-count={browserNames.length}>{#each browserNames as p (`${browserRun.platforms[p].run_id}:${p}:${browserRun.platforms[p]._id??''}`)}<PlatformAnswer name={p} displayName={`${labelOf(p)} · Browser`} compact={true} result={browserRun.platforms[p]} {publishedAt} {articleId} {sourceUrl} {questionIndex} runId={browserRun.platforms[p].run_id} {terms} onGraded={gradeBrowser} {onCitationSaved}/>{/each}</div>{/if}
+ {#if !browserNames.length}<p class="muted">No browser responses captured in this time window.</p>{:else}<div class="response-grid browser-row" style:--response-count={browserNames.length}>{#each browserNames as p (`${browserRun.platforms[p].run_id}:${p}:${browserRun.platforms[p]._id??''}`)}<PlatformAnswer {readOnly} {archiveId} name={p} displayName={`${labelOf(p)} · Browser`} compact={true} result={browserRun.platforms[p]} {publishedAt} {articleId} {sourceUrl} {questionIndex} runId={browserRun.platforms[p].run_id} {terms} onGraded={gradeBrowser} {onCitationSaved}/>{/each}</div>{/if}
  {/if}
  {#if showApi}
  <h3>{view==='platform'?`${family?.label??'Platform'} · API`:'All API responses'}</h3>
@@ -46,7 +50,7 @@
  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
  <div class="api-matrix-scroll" tabindex="0" role="region" aria-label={`${api.label} API matrix`}>
  <table class="api-matrix"><caption>{api.label} · API · selected time window</caption><thead><tr><th scope="col">Search mode</th>{#each apiColumns as column}<th scope="col">{column.label}</th>{/each}</tr></thead><tbody>
- {#each searchRows as row}<tr><th scope="row">{row.label}</th>{#each apiColumns as column}<td>{#each columnKeys(api,column,row) as p (`${apiRun.platforms[p].run_id}:${p}:${apiRun.platforms[p]._id??''}`)}<PlatformAnswer name={p} displayName={`${modelLabel(p,apiRun.platforms[p])} · ${row.label} · ${column.label}`} compact={true} result={apiRun.platforms[p]} {publishedAt} {articleId} {sourceUrl} {questionIndex} runId={apiRun.platforms[p].run_id} {terms} onGraded={gradeApi} {onCitationSaved}/>{:else}<p class="muted">—<br>No captured response</p>{/each}</td>{/each}</tr>{/each}
+ {#each searchRows as row}<tr><th scope="row">{row.label}</th>{#each apiColumns as column}<td>{#each columnKeys(api,column,row) as p (`${apiRun.platforms[p].run_id}:${p}:${apiRun.platforms[p]._id??''}`)}<PlatformAnswer {readOnly} {archiveId} name={p} displayName={`${modelLabel(p,apiRun.platforms[p])} · ${row.label} · ${column.label}`} compact={true} result={apiRun.platforms[p]} {publishedAt} {articleId} {sourceUrl} {questionIndex} runId={apiRun.platforms[p].run_id} {terms} onGraded={gradeApi} {onCitationSaved}/>{:else}<p class="muted">—<br>No captured response</p>{/each}</td>{/each}</tr>{/each}
  </tbody></table></div>{/each}
  {/if}
  </div>

@@ -10,6 +10,7 @@
   import { answerLabel, GROUP_OF, VERDICTS } from './verdicts.js'
 
   let {
+    readOnly = false, archiveId = null,
     name,
     displayName = null,
     comparison = false,
@@ -25,6 +26,7 @@
     onAnswerAdded = () => {},
     terms = null
   } = $props()
+  const dataApi = $derived(archiveId ? `${API}/api/archive/${encodeURIComponent(archiveId)}` : `${API}/api`)
 
   const group = $derived(GROUP_OF[name] ?? 'interface')
 
@@ -135,7 +137,8 @@
   })
 
   async function patchAnswer(body) {
-    const res = await fetch(`${API}/api/answers/${effectiveResult._id}`, {
+    if (readOnly) return
+    const res = await fetch(`${dataApi}/answers/${effectiveResult._id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -282,7 +285,8 @@
     addError = null
 
     try {
-      const res = await fetch(`${API}/api/articles/${articleId}/questions/${questionIndex}/answers`, {
+      if (readOnly) return
+      const res = await fetch(`${dataApi}/articles/${articleId}/questions/${questionIndex}/answers`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ run_id: runId, platform: name, answer: text, citations: addCitations })
@@ -354,7 +358,14 @@
 <div class="platform" class:compact class:comparison class:graded={!!verdictColor}
   style={verdictColor ? `--verdict-tint: ${verdictColor}` : ''} data-group={group}>
   <div class="head">
-    <span class="name">{displayName ?? answerLabel(name,effectiveResult)}</span>
+    {#if group === 'interface' && ['google', 'chatgpt', 'claude', 'perplexity'].includes(name.replace(/-recent-news$/, ''))}
+      <span class="name platform-brand" title={displayName ?? answerLabel(name,effectiveResult)}>
+        <img class="platform-logo" src={`/platform-logos/${name.replace(/-recent-news$/, '')}.svg`} alt={displayName ?? answerLabel(name,effectiveResult)} />
+        {#if name.endsWith('-recent-news')}<span class="variant-label">Most recent news</span>{/if}
+      </span>
+    {:else}
+      <span class="name">{displayName ?? answerLabel(name,effectiveResult)}</span>
+    {/if}
     <span class="group-badge {group}" title={group === 'api' ? 'Called the model/search API directly' : 'Asked by driving the real consumer product in a browser'}>{group === 'api' ? 'API' : 'LIVE'}</span>
     {#if manuallyAdded}
       <span
@@ -373,6 +384,12 @@
   </div>
 
   {#if effectiveResult}
+    {#if originalSourceCited === true}
+      <div class="original-cited-banner" title="The captured citations include the original article URL.">
+        <span class="cited-check" aria-hidden="true">✓</span>
+        <strong>Original article cited</strong>
+      </div>
+    {/if}
     {#if saveError}<p class="save-error">{saveError}</p>{/if}
 
     {#if lag}
@@ -421,7 +438,7 @@
             {expanded ? 'Show less' : 'Show more'}
           </button>
         {/if}
-        <button class="link" onclick={openAnswerEdit}>
+        <button class="link" disabled={readOnly} onclick={openAnswerEdit}>
           {answerText ? 'edit answer' : 'add answer text'}
         </button>
       </div>
@@ -438,12 +455,12 @@
       <details class="prompt"><summary>Question asked</summary>{effectiveResult.asked_question}</details>
     {/if}
     <details class="citation-details" open>
-      <summary>{citations.length} citations · {originalSourceCited ? '✓ Original source cited' : 'Original source not found in captured citations'}</summary>
+      <summary>{citations.length} citations · {originalSourceCited ? '✓ Original article cited' : 'Original source not found in captured citations'}</summary>
     <div class="cites">
       {#if originalSourceCited !== null}
         <p class="source-match" class:matched={originalSourceCited}
           title="Matches the original article URL, ignoring tracking parameters, fragments, www, HTTP/HTTPS and trailing slashes. Redirects are not resolved.">
-          {originalSourceCited ? '✓ Original source cited' : 'Original source not found in captured citations'}
+          {originalSourceCited ? '✓ Original article cited' : 'Original source not found in captured citations'}
         </p>
       {/if}
       {#if citations.length > 0}
@@ -455,6 +472,8 @@
             <tbody>
               {#each citations as c, i (`${c.url ?? ''}#${i}`)}
                 <CitationRow
+                  {readOnly}
+                  {archiveId}
                   citation={c}
                   articlePublishedAt={publishedAt}
                   onSaved={onCitationSaved}
@@ -477,7 +496,7 @@
           data-tip={v.title}
           aria-label={v.title}
           aria-pressed={verdict === v.value}
-          disabled={savingGrade}
+          disabled={readOnly || savingGrade}
           onclick={() => setVerdict(v.value)}
         >{v.symbol}</button>
       {/each}
@@ -492,7 +511,7 @@
         <span>Response confidence</span>
         {#each [{ value: 'confident', label: 'Confident' }, { value: 'not_confident', label: 'Not confident' }] as option}
           <button type="button" class:chosen={confidence === option.value}
-            aria-pressed={confidence === option.value} disabled={savingGrade}
+            aria-pressed={confidence === option.value} disabled={readOnly || savingGrade}
             onclick={() => setConfidence(option.value)}>{option.label}</button>
         {/each}
       </div>
@@ -516,9 +535,9 @@
       </div>
     {:else if savedNote}
       <p class="comment-text">{savedNote}</p>
-      <button type="button" class="link comment-toggle" onclick={startComment}>edit comment</button>
+      <button type="button" class="link comment-toggle" disabled={readOnly} onclick={startComment}>edit comment</button>
     {:else}
-      <button type="button" class="link comment-toggle" onclick={startComment}>add comment</button>
+      <button type="button" class="link comment-toggle" disabled={readOnly} onclick={startComment}>add comment</button>
     {/if}
 
   {:else if addingAnswer}
@@ -541,13 +560,19 @@
     </div>
   {:else}
     <p class="none">No answer recorded</p>
-    {#if runId}
+    {#if runId && !readOnly && !archiveId}
       <button type="button" class="link" onclick={openAddAnswer}>add answer</button>
     {/if}
   {/if}
 </div>
 
 <style>
+  .original-cited-banner { display:flex; align-items:center; gap:10px; margin:14px 0; padding:14px 16px; border:2px solid #15803d; border-radius:8px; background:#dcfce7; color:#14532d; font-size:15px; line-height:1.35; box-shadow:0 2px 6px #14532d14; }
+  .cited-check { display:grid; place-items:center; flex-shrink:0; width:28px; height:28px; border-radius:50%; background:#15803d; color:white; font-size:20px; font-weight:800; }
+
+  .platform-brand { display: inline-flex; align-items: center; gap: 8px; }
+  .platform-logo { width: 28px; height: 28px; object-fit: contain; flex-shrink: 0; }
+  .variant-label { font-size: 11px; }
   .compact {padding:24px;background:var(--card);border:1px solid var(--line);border-radius:9px;}
   .compact .answer {font-family:Georgia,serif;font-size:14px;line-height:1.6;}
   .citation-details {margin-top:18px;}

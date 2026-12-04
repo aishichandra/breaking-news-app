@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto'
 export function reviewAudit(db){
  return async(req,res,next)=>{
   if(['GET','HEAD','OPTIONS'].includes(req.method)||req.actor?.role==='collector')return next()
-  if(!req.path.startsWith('/api/')||['/api/articles','/api/screenshots'].includes(req.path))return next()
+  if(!req.path.startsWith('/api/')||['/api/articles','/api/screenshots','/api/feed-items'].includes(req.path))return next()
   const eventId=randomUUID()
   try{
    await db.collection('review_audit').insertOne({event_id:eventId,phase:'intent',at:new Date(),actor:req.actor?.username??'local',role:req.actor?.role??'admin',method:req.method,path:req.path,changes:req.body??null})

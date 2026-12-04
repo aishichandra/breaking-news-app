@@ -2,9 +2,11 @@ import {registerSourceDates} from './source-dates.js'
 import {registerAnswerReview} from './answer-review.js'
 import {registerVerdictCategories} from './verdict-categories.js'
 import {registerArchive} from './archive.js'
+import {requestJson} from './request-json.js'
 import {registerArticleIngestion} from './article-ingestion.js'
 import {authentication} from './auth.js'
 import {reviewAudit} from './review-audit.js'
+import {registerFeedStats} from './feed-stats.js'
 import {registerArticleReads} from './article-reads.js'
 import {assertAuthentication,productionEnvironment,allowedOrigin,requestSecurity} from './security.js'
 import {validateIngestion,validDate,questionKey,ingestionRunId,answerUpserts,resolveQuestion} from './ingestion.js'
@@ -273,7 +275,7 @@ const app = express()
 app.disable('x-powered-by')
 app.use(requestSecurity())
 app.use(cors((req, done) => done(null, {origin: allowedOrigin(req) ? req.get('Origin') || false : false})))
-app.use(express.json({ limit: '5mb' }))
+app.use(requestJson())
 
 // Registered above the auth gate so uptime checks keep working once a password
 // is set — a monitor that receives 401 cannot distinguish "locked" from "down".
@@ -290,6 +292,7 @@ app.get('/api/environment', async (req, res) => {
 })
 registerCitationTypes(app, db)
 registerDomainLibrary(app, db)
+registerFeedStats(app, {db, urlKey: canonicalUrl})
 
 // Newest addition first. Ordering on when a row was *added* rather than when
 // the story was published keeps whatever you just entered at the top of the
@@ -324,7 +327,8 @@ app.use('/api', (req, res, next) => {
     && !(req.method === 'PATCH' && /^\/answers\/[^/]+$/.test(req.path) && !('citations' in (req.body??{})))) {
     // Ingestion is append-only: keep the last history visible while rebuilding.
     // Screenshots alone do not change the article history.
-    if(req.method === 'POST' && req.path === '/screenshots')return next()
+    // Neither do feed records (they are not part of any article).
+    if(req.method === 'POST' && (req.path === '/screenshots' || req.path === '/feed-items'))return next()
     const automatedDates = req.path === '/sources' &&
       (Array.isArray(req.body) ? req.body : [req.body]).every(item => item?.method === 'pagedatefinder')
     const invalidate = req.method === 'POST' && (req.path === '/articles' || automatedDates) && reviewHistory.invalidate
@@ -1047,7 +1051,7 @@ const {validVerdicts} = await registerVerdictCategories(app,{db})
 // Read-only archive of past {articles, answers, sources} exports -- separate
 // from the live collections, see archive.js's module comment.
 // GET/POST /api/archive, DELETE /api/archive/:id
-registerArchive(app,{db})
+registerArchive(app,{db,validVerdicts})
 
 // Grade one answer — that is, one platform's response in one specific run.
 // PATCH /api/answers/:id  { verdict, confidence, note, answer, citations }
