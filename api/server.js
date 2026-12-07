@@ -30,6 +30,7 @@ import express from 'express'
 import cors from 'cors'
 import { MongoClient, ObjectId } from 'mongodb'
 import { createScreenshotStore, s3FromEnv } from './screenshot-store.js'
+import { registerModelGrades } from './model-grades.js'
 import { buildQuestions, cleanManualCitations, PLATFORMS } from './normalize.js'
 import { milestoneForRun, runAskedAt } from './reask-schedule.js'
 
@@ -167,7 +168,7 @@ async function attachAnswers(articles, {summary = false, study = false} = {}) {
 
   const docs = await db
     .collection('answers')
-    .find({ question_id: { $in: questionIds } }, summary ? {projection: {_id:1, article_id:1, question_id:1, platform:1, run_id:1, run_at:1, asked_at:1, verdict:1, confidence:1, question_variant:1,model:1,has_response:{$ne:[{$trim:{input:{$ifNull:['$answer','']}}},'']},...(study?{citations:1}: {})}} : {})
+    .find({ question_id: { $in: questionIds } }, summary ? {projection: {_id:1, article_id:1, question_id:1, platform:1, run_id:1, run_at:1, asked_at:1, verdict:1, graded_at:1, 'judge.verdict':1, 'judge.status':1, 'judge.applied_at':1, 'judge.model':1, confidence:1, question_variant:1,model:1,has_response:{$ne:[{$trim:{input:{$ifNull:['$answer','']}}},'']},citations:1}} : {})
     .sort({ run_at: 1, platform: 1 })
     .toArray()
 
@@ -175,6 +176,8 @@ async function attachAnswers(articles, {summary = false, study = false} = {}) {
   const byQuestion = new Map()
   for (const doc of docs) {
     doc.original_source_cited = sourceCitationStatus(sourceUrls.get(String(doc.article_id)), doc.citations)
+    // Summaries need only whether the article was cited, not the citation list.
+    if (summary && !study) delete doc.citations
     const qKey = String(doc.question_id)
     let entry = byQuestion.get(qKey)
     if (!entry) {
@@ -331,7 +334,7 @@ app.use('/api', (req, res, next) => {
     if(req.method === 'POST' && (req.path === '/screenshots' || req.path === '/feed-items'))return next()
     const automatedDates = req.path === '/sources' &&
       (Array.isArray(req.body) ? req.body : [req.body]).every(item => item?.method === 'pagedatefinder')
-    const invalidate = req.method === 'POST' && (req.path === '/articles' || automatedDates) && reviewHistory.invalidate
+    const invalidate = req.method === 'POST' && (req.path === '/articles' || req.path === '/model-grades' || automatedDates) && reviewHistory.invalidate
       ? () => reviewHistory.invalidate() : () => reviewHistory.clear()
     invalidate()
     res.on('finish', () => {
@@ -341,6 +344,7 @@ app.use('/api', (req, res, next) => {
   next()
 })
 registerQuestionRetries(app,db)
+registerModelGrades(app,db)
 
 // Narrow authoritative intake projection: workers do not need full answer history.
 app.get('/api/collection-targets',async(req,res)=>{

@@ -2,6 +2,7 @@
   import {safeHttpUrl} from '../../../safe-url.mjs'
   import { sourceCitationStatus } from '../../../source-match.mjs'
   import { untrack } from 'svelte'
+  import { aiVerdict, humanVerdict } from '../../../grade-source.mjs'
   import { API } from './api.js'
   import CitationRow from './CitationRow.svelte'
   import { highlightSegments } from './highlight.js'
@@ -70,7 +71,10 @@
   const isLong = $derived(answerText.length > 420)
 
   let expanded = $state(false)
-  let verdict = $state(untrack(() => effectiveResult?.verdict ?? null))
+  // The buttons hold only a person's grade; the model's is shown on its own.
+  let verdict = $state(untrack(() => humanVerdict(effectiveResult)))
+  const modelVerdict = $derived(aiVerdict(effectiveResult))
+  const modelCategory = $derived(VERDICTS().find((v) => v.value === modelVerdict))
   // Drives the card's light background tint -- each category owns one color,
   // used at full strength for the pressed grade button and mixed with white
   // for the card, so a category added from Settings needs no CSS of its own.
@@ -487,7 +491,20 @@
       {/if}
     </div>
     </details>
-    <div class="grade">
+    {#if modelVerdict}
+      <div class="ai-grade" style="--verdict-color: {modelCategory?.color ?? 'var(--muted)'}">
+        <p>
+          <span class="ai-tag">AI</span>
+          <strong>{modelCategory ? `${modelCategory.symbol} ${modelVerdict}` : 'could not decide'}</strong>
+          <span class="ai-model">{effectiveResult.judge.model}{effectiveResult.judge.status === 'stale' ? ' · answer edited since' : ''}</span>
+        </p>
+        {#if effectiveResult.judge.rationale}
+          <details><summary>Why</summary>{effectiveResult.judge.rationale}</details>
+        {/if}
+      </div>
+    {/if}
+    <div class="grade" role="group" aria-label="Human coding">
+      <span class="grade-label">Human coding</span>
       {#each VERDICTS() as v}
         <button
           class="verdict"
@@ -674,6 +691,14 @@
   .confidence button { font: inherit; padding: 0.3rem 0.55rem; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
   .confidence button.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
   .confidence button:disabled { opacity: 0.6; cursor: wait; }
+  .ai-grade { margin-top: 0.75rem; padding: 0.5rem 0.6rem; border: 1px dashed var(--verdict-color); font-size: 0.75rem; }
+  .ai-grade p { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; }
+  .ai-grade strong { color: var(--verdict-color); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.7rem; }
+  .ai-grade details { margin-top: 0.3rem; color: var(--muted); }
+  .ai-tag { padding: 0 0.3rem; background: var(--text); color: var(--card); font-size: 0.65rem; font-weight: 700; }
+  .ai-model { color: var(--muted); font-size: 0.68rem; }
+  .grade { flex-wrap: wrap; }
+  .grade-label { width: 100%; font-size: 0.72rem; color: var(--muted); }
   .verdict-name { margin-left: 0.35rem; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 
   /* Both links share the row the Show more button used to have to itself. */

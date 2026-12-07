@@ -1,6 +1,7 @@
 <script>
   import {PLATFORM_NAMES,GROUP_OF,answerLabel,SYMBOL,VERDICTS} from './verdicts.js'
   import {channelRuns,visibleQuestionWindows} from './channel-runs.js'
+  import {aiVerdict,humanVerdict} from '../../../grade-source.mjs'
   let {question="",runs=[],publishedAt=null,verdicts={}}=$props()
   const windows = $derived(visibleQuestionWindows(channelRuns(runs,'All',publishedAt),question).filter(window=>PLATFORM_NAMES.some(name=>window.platforms[name]?.answer || window.platforms[name]?.has_response)))
   const progression = $derived([
@@ -15,8 +16,11 @@
         answers:PLATFORM_NAMES.filter(name=>(GROUP_OF[name]==='interface'?'Browser':'API')===group.channel && (window.platforms[name]?.answer || window.platforms[name]?.has_response)).map(name=>{
           const answer=window.platforms[name]
           const marks=verdicts[String(answer.run_id)]
-          const verdict=marks&&Object.hasOwn(marks,name)?marks[name]:answer.verdict
-          return {name,verdict,label:answerLabel(name,answer)}
+          const human=marks&&Object.hasOwn(marks,name)?marks[name]:humanVerdict(answer)
+          const verdict=human??aiVerdict(answer)
+          // needs_review is the model saying it could not decide: shown as ungraded.
+          const graded=verdict==='needs_review'?null:verdict
+          return {name,verdict:graded,byAi:!human&&!!graded,cited:answer.original_source_cited===true,label:answerLabel(name,answer)}
         })
       }))
   })))
@@ -24,10 +28,10 @@
 </script>
 
 {#snippet gradeChip(answer,label)}
-  <span class="chip" class:ungraded={!answer.verdict}
+  {@const description=`${answer.label} — ${label} — ${answer.verdict ? `${answer.verdict} (${answer.byAi ? 'AI' : 'human'})` : 'ungraded'}${answer.cited ? ' — cited the original article' : ''}`}
+  <span class="chip" class:ungraded={!answer.verdict} class:ai={answer.byAi} class:cited={answer.cited}
     style={answer.verdict ? `--chip-color: ${VERDICTS().find((v) => v.value === answer.verdict)?.color ?? 'var(--muted)'}` : ''}
-    title="{answer.label} — {label} — {answer.verdict ?? 'ungraded'}"
-    aria-label="{answer.label} — {label} — {answer.verdict ?? 'ungraded'}"
+    title={description} aria-label={description}
   >{answer.verdict ? SYMBOL()[answer.verdict] : '·'}</span>
 {/snippet}
 
@@ -100,5 +104,9 @@
 
   .chip.ungraded { color: var(--muted); background: var(--line); }
   .chip:not(.ungraded) { background: var(--chip-color); }
+  /* Human grades are solid; AI grades are pale with a dashed edge. */
+  .chip.ai:not(.ungraded) { color: var(--chip-color); background: color-mix(in srgb, var(--chip-color) 14%, #fff); border: 1px dashed var(--chip-color); box-sizing: border-box; }
+  .chip.cited { outline: 2px solid #5b9cf2; outline-offset: 1px; }
+  .grades { padding: 3px; gap: 7px; }
 
 </style>

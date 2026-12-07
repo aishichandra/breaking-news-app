@@ -22,10 +22,10 @@ export function parseUsers(raw){
  return users
 }
 export function permitted(role,method,path){
- if(['GET','HEAD','OPTIONS'].includes(method))return role!=='collector'||/^\/api\/(health|environment|collection-targets|reask-queue|question-retry-queue)(?:\/|$)/.test(path)
+ if(['GET','HEAD','OPTIONS'].includes(method))return role!=='collector'||/^\/api\/(health|environment|collection-targets|reask-queue|question-retry-queue|model-grades)(?:\/|$)/.test(path)
  if(role==='admin')return true
  if(role==='viewer')return false
- if(role==='collector')return (method==='POST'&&['/api/articles','/api/screenshots','/api/sources','/api/feed-items'].includes(path))||(method==='DELETE'&&/^\/api\/(question-retry-queue\/[^/]+|articles\/[^/]+\/reask)$/.test(path))
+ if(role==='collector')return (method==='POST'&&['/api/articles','/api/screenshots','/api/sources','/api/feed-items','/api/model-grades'].includes(path))||(method==='DELETE'&&/^\/api\/(question-retry-queue\/[^/]+|articles\/[^/]+\/reask)$/.test(path))
  if(role==='reviewer'&&((method==='PATCH'&&/^\/api\/archive\/[^/]+\/(answers\/[^/]+|articles\/[^/]+(?:\/questions\/\d+)?)$/.test(path))||(method==='POST'&&/^\/api\/archive\/[^/]+\/sources$/.test(path))))return true
  return role==='reviewer'&&((method==='PATCH'&&/^\/api\/(answers\/[^/]+|articles\/[^/]+(?:\/questions\/\d+)?)$/.test(path))||(['POST','PUT','PATCH','DELETE'].includes(method)&&/^\/api\/(sources|citation[^/]*|domain[^/]*)(?:\/|$)/.test(path))||(method==='POST'&&/^\/api\/articles\/[^/]+\/(reask|questions\/\d+\/retry)$/.test(path)))
 }

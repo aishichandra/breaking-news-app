@@ -3,6 +3,7 @@
   import StudyExplorer from './lib/StudyExplorer.svelte'
   import { API } from './lib/api.js'
   import ArticleCard from './lib/ArticleCard.svelte'
+  import GradeLegend from './lib/GradeLegend.svelte'
   import NewArticleForm from './lib/NewArticleForm.svelte'
   import VerdictCategorySettings from './lib/VerdictCategorySettings.svelte'
   import ArchiveExplorer from './lib/ArchiveExplorer.svelte'
@@ -161,6 +162,7 @@
           {articles.length} article{articles.length === 1 ? '' : 's'}
           {#if refreshing}<span class="refreshing">refreshing…</span>{/if}
         </p>
+        <GradeLegend />
         {#each articles as article (article._id)}
           <ArticleCard {article} onDeleted={refresh} onCitationSaved={refresh} onUpdated={refresh} />
         {/each}
