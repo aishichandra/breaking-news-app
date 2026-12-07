@@ -28,7 +28,8 @@ import { fileURLToPath } from 'node:url'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import express from 'express'
 import cors from 'cors'
-import { GridFSBucket, MongoClient, ObjectId } from 'mongodb'
+import { MongoClient, ObjectId } from 'mongodb'
+import { createScreenshotStore, s3FromEnv } from './screenshot-store.js'
 import { buildQuestions, cleanManualCitations, PLATFORMS } from './normalize.js'
 import { milestoneForRun, runAskedAt } from './reask-schedule.js'
 
@@ -52,11 +53,10 @@ const client = new MongoClient(MONGODB_URI, { compressors: ['zlib'] })
 // Overridable so the API can be pointed at a scratch database for end-to-end
 // checks without writing into the live collections.
 const db = client.db(process.env.MONGODB_DB || 'breaking_news')
-// Screenshots (Google AI Overview evidence, see answers.py) live in Mongo
-// via GridFS rather than on disk -- Railway's container filesystem is wiped
-// on every redeploy, and this reuses infrastructure already paid for and
-// configured instead of standing up a separate object store.
-const screenshots = new GridFSBucket(db, { bucketName: 'screenshots' })
+// Screenshots (Google AI Overview evidence, see answers.py) live in S3, or in
+// MongoDB when S3 isn't configured. Not on disk: Railway's container filesystem
+// is wiped on every redeploy.
+const screenshots = createScreenshotStore(db, await s3FromEnv())
 
 // A cluster can be briefly unreachable during a failover or a redeploy.
 // Exiting on the first refusal spends one of the host's restart attempts, and
@@ -1057,8 +1057,7 @@ registerArchive(app,{db,validVerdicts})
 // PATCH /api/answers/:id  { verdict, confidence, note, answer, citations }
 registerAnswerReview(app,{db,validVerdicts,reviewHistory})
 
-// Screenshots (Google AI Overview evidence -- see answers.py) live in
-// GridFS, uploaded once by the pipeline right after capture and referenced
+// Screenshots (see screenshot-store.js) are uploaded once by the pipeline right after capture and referenced
 // from then on by id (answers.screenshot_id) rather than re-sent on every
 // read. POST accepts base64 rather than a raw binary body so it fits the
 // same express.json() middleware everything else here already uses.
@@ -1076,19 +1075,7 @@ app.post('/api/screenshots', async (req, res) => {
       return res.status(400).json({ error: 'data decoded to an empty file' })
     }
 
-    const uploadStream = screenshots.openUploadStream('screenshot.png', {
-      contentType: 'image/png'
-    })
-
-    uploadStream.on('finish', () => {
-      res.status(201).json({ ok: true, id: uploadStream.id.toString() })
-    })
-    uploadStream.on('error', (err) => {
-      console.error(err)
-      if (!res.headersSent) res.status(500).json({ error: 'Failed to store screenshot' })
-    })
-
-    uploadStream.end(buffer)
+    res.status(201).json({ ok: true, id: await screenshots.save(buffer) })
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: 'Failed to store screenshot' })
@@ -1097,22 +1084,17 @@ app.post('/api/screenshots', async (req, res) => {
 
 // Streams the PNG back so the UI can use this directly as an <img src>.
 // GET /api/screenshots/:id
-app.get('/api/screenshots/:id', (req, res) => {
+app.get('/api/screenshots/:id', async (req, res) => {
   const { id } = req.params
   if (!ObjectId.isValid(id)) {
     return res.status(400).json({ error: 'Not a valid screenshot id' })
   }
-
-  const downloadStream = screenshots.openDownloadStream(new ObjectId(id))
-  downloadStream.on('file', (file) => {
-    res.set('Content-Type', file.contentType || 'image/png')
-    // Content-addressed by id -- an id's bytes never change once uploaded.
-    res.set('Cache-Control', 'private, max-age=31536000, immutable')
-  })
-  downloadStream.on('error', () => {
-    if (!res.headersSent) res.status(404).json({ error: 'Screenshot not found' })
-  })
-  downloadStream.pipe(res)
+  try {
+    await screenshots.send(id, res)
+  } catch (err) {
+    console.error(err)
+    if (!res.headersSent) res.status(500).json({ error: 'Failed to read screenshot' })
+  }
 })
 
 // Manually records one platform's answer for a question that has none yet in
